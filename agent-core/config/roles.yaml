@@ -1,0 +1,281 @@
+# ============================================
+# 角色权限映射配置
+# 定义每个角色的系统访问权限和 AI 操作边界
+# ============================================
+
+version: "1.0"
+
+# 角色定义
+roles:
+  # ============================================
+  # 普通员工
+  # ============================================
+  employee:
+    display_name: "员工"
+    description: "公司普通员工，可查看自身数据和发起申请"
+    # 系统数据访问范围
+    data_access:
+      scope: "self"                    # 只能访问自己的数据
+      allowed_systems:
+        - "self_info"                  # 个人信息
+        - "attendance"                 # 考勤
+        - "leave"                      # 请假
+        - "salary"                     # 薪资 (仅自身)
+        - "training"                   # 培训
+        - "performance"                # 绩效 (仅自身)
+        - "employee_relations"         # 员工关系
+      forbidden_systems:
+        - "recruitment"                # 招聘
+        - "compensation_analysis"      # 薪酬分析
+        - "org_structure"              # 组织架构
+    # AI 操作能力边界
+    ai_capabilities:
+      allowed:
+        - query_own_data               # 查询自身数据
+        - query_company_policy         # 查询公司政策
+        - query_faq                    # 查询常见问题
+        - draft_leave_request          # 起草请假申请
+        - query_leave_balance          # 查询假期余额
+        - query_attendance             # 查询考勤
+        - query_salary_detail          # 查询薪资明细 (脱敏)
+        - query_training_courses       # 查询培训课程
+        - query_performance_own        # 查询自身绩效
+        - draft_complaint              # 起草投诉/建议
+      confirmation_required:
+        - action: submit_approval      # 提交审批
+          prompt: "确认提交{type}申请？提交后将发送给审批人。"
+          auto_fill: true              # 自动填充表单
+        - action: export_data          # 导出数据
+          prompt: "确认导出{count}条{type}数据？"
+          max_records: 100             # 单次最大导出条数
+        - action: send_notification    # 发送通知
+          prompt: "确认发送通知给{recipient}？"
+      forbidden:
+        - delete_employee              # 删除员工
+        - adjust_salary                # 直接调整薪资
+        - bulk_operations              # 批量操作
+        - override_approval            # 越权审批
+        - view_others_salary           # 查看他人薪资
+        - modify_employee_data         # 修改员工信息
+        - access_recruitment           # 访问招聘数据
+    # 对话限制
+    conversation_limits:
+      max_daily_queries: 100           # 每日最大查询次数
+      max_concurrent_sessions: 3       # 最大并发会话数
+      sensitive_query_cooldown: 300    # 敏感查询冷却时间(秒)
+
+  # ============================================
+  # HR 专员
+  # ============================================
+  hr:
+    display_name: "HR专员"
+    description: "人力资源专员，可管理部门数据和执行HR操作"
+    data_access:
+      scope: "department"              # 可访问部门数据
+      allowed_systems:
+        - "self_info"
+        - "attendance"
+        - "leave"
+        - "salary"                     # 部门薪资 (脱敏)
+        - "training"
+        - "performance"
+        - "employee_relations"
+        - "recruitment"                # 招聘 (新增)
+        - "onboarding"                 # 入职
+        - "offboarding"                # 离职
+        - "background_check"           # 背调
+      forbidden_systems:
+        - "compensation_analysis"      # 薪酬分析 (需要manager)
+        - "org_structure"              # 组织架构 (需要manager)
+    ai_capabilities:
+      allowed:
+        - query_own_data
+        - query_department_data        # 查询部门数据 (新增)
+        - query_company_policy
+        - query_faq
+        - draft_leave_request
+        - query_leave_balance
+        - query_attendance
+        - query_salary_detail          # 部门内薪资
+        - query_training_courses
+        - query_performance_department # 部门绩效 (新增)
+        - draft_complaint
+        - manage_recruitment           # 招聘管理 (新增)
+        - manage_onboarding            # 入职管理 (新增)
+        - manage_offboarding           # 离职管理 (新增)
+        - schedule_interview           # 安排面试 (新增)
+        - analyze_resume               # 分析简历 (新增)
+      confirmation_required:
+        - action: submit_approval
+          prompt: "确认提交{type}申请？"
+          auto_fill: true
+        - action: export_data
+          prompt: "确认导出{count}条{type}数据？"
+          max_records: 500
+        - action: send_notification
+          prompt: "确认发送通知给{recipient}？"
+        - action: submit_background_check  # 提交背调 (新增)
+          prompt: "确认对{candidate_name}发起背调？涉及{items}。"
+        - action: initiate_offboarding     # 发起离职 (新增)
+          prompt: "确认发起{employee_name}的离职流程？最后工作日: {last_day}。"
+      forbidden:
+        - delete_employee
+        - adjust_salary                # 薪资调整需要manager
+        - bulk_operations              # 批量操作需要manager
+        - override_approval            # 不能越权审批
+        - modify_system_config         # 不能修改系统配置
+    conversation_limits:
+      max_daily_queries: 500
+      max_concurrent_sessions: 5
+      sensitive_query_cooldown: 60
+
+  # ============================================
+  # 管理者
+  # ============================================
+  manager:
+    display_name: "管理者"
+    description: "部门/团队管理者，拥有更大范围的数据访问和审批权限"
+    data_access:
+      scope: "department_full"         # 部门完整访问
+      allowed_systems:
+        - "self_info"
+        - "attendance"
+        - "leave"
+        - "salary"                     # 部门薪资 (完整)
+        - "training"
+        - "performance"
+        - "employee_relations"
+        - "recruitment"
+        - "onboarding"
+        - "offboarding"
+        - "compensation_analysis"      # 薪酬分析 (新增)
+        - "org_structure"              # 组织架构 (新增)
+      forbidden_systems: []
+    ai_capabilities:
+      allowed:
+        - query_own_data
+        - query_department_data
+        - query_company_policy
+        - query_faq
+        - draft_leave_request
+        - query_leave_balance
+        - query_attendance
+        - query_salary_detail
+        - query_training_courses
+        - query_performance_department
+        - query_performance_team       # 团队绩效 (新增)
+        - draft_complaint
+        - manage_recruitment
+        - manage_onboarding
+        - manage_offboarding
+        - schedule_interview
+        - analyze_resume
+        - approve_requests             # 审批请求 (新增)
+        - analyze_compensation         # 薪酬分析 (新增)
+        - query_org_structure          # 组织架构查询 (新增)
+        - generate_department_report   # 部门报告 (新增)
+      confirmation_required:
+        - action: submit_approval
+          prompt: "确认提交{type}申请？"
+          auto_fill: true
+        - action: export_data
+          prompt: "确认导出{count}条{type}数据？"
+          max_records: 1000
+        - action: send_notification
+          prompt: "确认发送通知给{recipient}？"
+        - action: submit_background_check
+          prompt: "确认对{candidate_name}发起背调？涉及{items}。"
+        - action: initiate_offboarding
+          prompt: "确认发起{employee_name}的离职流程？最后工作日: {last_day}。"
+        - action: approve_leave          # 审批请假 (新增)
+          prompt: "确认批准{employee_name}的{type}请假（{days}天）？"
+        - action: performance_evaluation  # 绩效评估 (新增)
+          prompt: "确认提交{employee_name}的绩效评分（{score}分）？"
+      forbidden:
+        - delete_employee              # 不能删除员工
+        - adjust_salary                # 薪资调整走审批流
+        - bulk_operations              # 批量操作需确认
+        - override_approval            # 不能越权审批
+        - modify_system_config         # 不能修改系统配置
+    conversation_limits:
+      max_daily_queries: 1000
+      max_concurrent_sessions: 10
+      sensitive_query_cooldown: 30
+
+  # ============================================
+  # 候选人 (外部用户, 通过飞书登录)
+  # ============================================
+  candidate:
+    display_name: "候选人"
+    description: "外部候选人，通过飞书登录，功能受限"
+    data_access:
+      scope: "candidate_self"          # 只能访问自己的候选人信息
+      allowed_systems:
+        - "candidate_info"             # 候选人信息
+        - "interview_schedule"         # 面试安排
+      forbidden_systems:
+        - "self_info"
+        - "attendance"
+        - "leave"
+        - "salary"
+        - "training"
+        - "performance"
+        - "employee_relations"
+        - "recruitment"
+        - "onboarding"
+        - "offboarding"
+        - "background_check"
+        - "compensation_analysis"
+        - "org_structure"
+    ai_capabilities:
+      allowed:
+        - query_own_interview          # 查询自己的面试安排
+        - query_company_info           # 查询公司公开信息
+        - update_candidate_info        # 更新候选人信息
+      confirmation_required:
+        - action: update_candidate_info
+          prompt: "确认更新您的个人信息？"
+      forbidden:
+        - delete_employee
+        - adjust_salary
+        - bulk_operations
+        - override_approval
+        - view_others_salary
+        - access_recruitment
+        - access_employee_data
+    conversation_limits:
+      max_daily_queries: 20
+      max_concurrent_sessions: 1
+      sensitive_query_cooldown: 600
+
+  # ============================================
+  # 系统管理员
+  # ============================================
+  admin:
+    display_name: "系统管理员"
+    description: "系统管理员，拥有所有权限，通过 Admin 后台管理"
+    data_access:
+      scope: "all"                     # 全部访问
+      allowed_systems: "*"             # 所有系统
+      forbidden_systems: []
+    ai_capabilities:
+      allowed: "*"                     # 所有能力
+      confirmation_required: []
+      forbidden: []
+    # 管理员主要通过 Admin Dashboard 操作，不通过对话
+    conversation_limits:
+      max_daily_queries: null          # 无限制
+      max_concurrent_sessions: null
+      sensitive_query_cooldown: 0
+    # 管理员专属权限
+    admin_capabilities:
+      - manage_agents                  # 管理智能体
+      - manage_workflows               # 管理工作流
+      - manage_tools                   # 管理工具
+      - manage_adapters                # 管理适配器
+      - manage_knowledge               # 管理知识库
+      - view_audit_logs                # 查看审计日志
+      - manage_permissions             # 管理权限
+      - manage_llm_config              # 管理LLM配置
+      - manage_security_policy         # 管理安全策略
+      - view_system_monitoring         # 查看系统监控

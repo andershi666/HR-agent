@@ -1,0 +1,394 @@
+# ============================================
+# 对话上下文配置
+# 管理不同业务场景的对话状态机
+# ============================================
+
+version: "1.0"
+
+# 全局对话配置
+global:
+  # 上下文窗口
+  context_window:
+    max_tokens: 8000                # 最大上下文 token 数
+    summary_trigger_ratio: 0.75     # 达到 75% 时触发摘要压缩
+    max_summary_tokens: 500         # 摘要最大 token 数
+    keep_recent_turns: 3            # 压缩时保留最近 N 轮对话
+
+  # 会话管理
+  session:
+    default_ttl: 3600               # 默认会话过期时间(秒), 1小时
+    max_idle_time: 1800             # 最大空闲时间(秒), 30分钟
+    max_concurrent_per_user: 5      # 每用户最大并发会话数
+
+  # 意图识别
+  intent:
+    confidence_threshold: 0.7       # 意图识别置信度阈值
+    fallback_intent: "general_qa"   # 低置信度时的兜底意图
+    max_history_for_context: 5      # 意图识别时参考的历史轮数
+
+  # 多轮对话
+  multi_turn:
+    max_turns_without_action: 5     # 连续无操作对话轮数上限
+    slot_filling_max_retries: 3     # 槽位填充最大重试次数
+    clarification_style: "guided"   # 歧义消解风格: guided/suggestive/direct
+
+# 场景化对话配置
+scenarios:
+
+  # ============================================
+  # 请假申请
+  # ============================================
+  leave_request:
+    display_name: "请假申请"
+    max_turns: 10
+    session_ttl: 1800               # 30分钟
+    # 状态机定义
+    states:
+      init:
+        description: "初始状态，等待用户表达请假意图"
+        transitions:
+          - trigger: "intent:leave"
+            target: "collect_type"
+            agent_prompt: "好的，请问您要请什么类型的假？\n• 年假\n• 病假\n• 调休\n• 事假\n• 产假/陪产假\n• 婚假/丧假"
+
+      collect_type:
+        description: "收集请假类型"
+        required_slots:
+          - name: "leave_type"
+            type: "enum"
+            options: ["annual", "sick", "compensatory", "personal", "maternity", "paternity", "marriage", "funeral"]
+            prompt: "请选择请假类型"
+        transitions:
+          - trigger: "slot_filled:leave_type"
+            target: "collect_dates"
+            agent_prompt: "好的，{leave_type}。请问您计划什么时候开始请假？结束日期是什么时候？"
+
+      collect_dates:
+        description: "收集请假日期"
+        required_slots:
+          - name: "start_date"
+            type: "date"
+            constraints:
+              min: "today"
+            prompt: "请输入开始日期"
+          - name: "end_date"
+            type: "date"
+            constraints:
+              min: "{{start_date}}"
+            prompt: "请输入结束日期"
+        transitions:
+          - trigger: "slot_filled:start_date,end_date"
+            target: "collect_reason"
+            agent_prompt: "请问请假原因是什么？"
+
+      collect_reason:
+        description: "收集请假原因"
+        required_slots:
+          - name: "reason"
+            type: "text"
+            min_length: 5
+            max_length: 200
+            prompt: "请输入请假原因（至少5个字）"
+        transitions:
+          - trigger: "slot_filled:reason"
+            target: "check_balance"
+
+      check_balance:
+        description: "检查假期余额"
+        auto_action: true
+        action_tool: "query_leave_balance"
+        transitions:
+          - trigger: "balance_sufficient"
+            target: "generate_draft"
+            agent_prompt: "您还有{balance}天{leave_type}可用。我来为您生成请假申请。"
+          - trigger: "balance_insufficient"
+            target: "suggest_alternative"
+            agent_prompt: "抱歉，您的{leave_type}余额不足。当前余额{balance}天，需要{required_days}天。建议您：\n1. 调整请假日期\n2. 选择其他假期类型"
+
+      generate_draft:
+        description: "生成审批草稿"
+        auto_action: true
+        action_tool: "draft_leave_request"
+        transitions:
+          - trigger: "draft_generated"
+            target: "user_confirm"
+            agent_prompt: |
+              已为您生成请假申请：
+
+              | 项目 | 内容 |
+              |------|------|
+              | 类型 | {leave_type} |
+              | 日期 | {start_date} 至 {end_date} |
+              | 天数 | {days}天 |
+              | 原因 | {reason} |
+
+              请确认是否提交？
+
+      user_confirm:
+        description: "等待用户确认"
+        is_terminal: false
+        transitions:
+          - trigger: "user_confirmed"
+            target: "submit"
+          - trigger: "user_cancelled"
+            target: "cancelled"
+          - trigger: "user_modified"
+            target: "generate_draft"
+
+      submit:
+        description: "提交到审批系统"
+        auto_action: true
+        transitions:
+          - trigger: "submit_success"
+            target: "completed"
+            agent_prompt: "请假申请已提交成功！\n审批人: {approver}\n预计处理时间: 1个工作日"
+          - trigger: "submit_failed"
+            target: "submit_error"
+
+      suggest_alternative:
+        description: "建议替代方案"
+        is_terminal: true
+      cancelled:
+        description: "用户取消"
+        is_terminal: true
+      completed:
+        description: "流程完成"
+        is_terminal: true
+      submit_error:
+        description: "提交失败"
+        transitions:
+          - trigger: "retry"
+            target: "submit"
+
+  # ============================================
+  # 入职办理
+  # ============================================
+  onboarding:
+    display_name: "入职办理"
+    max_turns: 20
+    session_ttl: 3600               # 1小时
+    states:
+      init:
+        transitions:
+          - trigger: "intent:onboarding"
+            target: "verify_employee"
+            agent_prompt: "好的，我来帮您办理入职。请问新员工的工号或姓名是什么？"
+
+      verify_employee:
+        description: "验证新员工身份"
+        required_slots:
+          - name: "employee_id"
+            type: "string"
+            prompt: "请输入员工工号"
+        transitions:
+          - trigger: "verified"
+            target: "collect_basic_info"
+          - trigger: "not_found"
+            target: "error"
+            agent_prompt: "未找到该员工信息，请确认工号是否正确。"
+
+      collect_basic_info:
+        description: "收集基本信息"
+        required_slots:
+          - name: "emergency_contact"
+            type: "text"
+            prompt: "请提供紧急联系人姓名和电话"
+          - name: "bank_account"
+            type: "text"
+            prompt: "请提供工资卡银行账号"
+          - name: "education"
+            type: "text"
+            prompt: "请提供最高学历信息"
+        transitions:
+          - trigger: "all_slots_filled"
+            target: "confirm_info"
+
+      confirm_info:
+        description: "确认信息"
+        is_terminal: false
+        transitions:
+          - trigger: "user_confirmed"
+            target: "process"
+          - trigger: "user_modified"
+            target: "collect_basic_info"
+
+      process:
+        description: "后台处理（IT账号+培训推送）"
+        auto_action: true
+        parallel: true
+        transitions:
+          - trigger: "process_complete"
+            target: "completed"
+            agent_prompt: "入职办理完成！以下事项已处理：\n✅ IT账号已创建\n✅ 培训材料已推送\n✅ 员工档案已建立"
+
+      error:
+        is_terminal: true
+      completed:
+        is_terminal: true
+
+  # ============================================
+  # 薪资查询（高安全级别）
+  # ============================================
+  salary_inquiry:
+    display_name: "薪资查询"
+    max_turns: 5
+    session_ttl: 600                # 10分钟
+    security_level: "high"
+    # 强制二次验证
+    require_re_verification: true
+    re_verification_prompt: "为了保护您的薪资隐私，请再次确认您的身份。"
+    states:
+      init:
+        transitions:
+          - trigger: "intent:salary"
+            target: "identity_verify"
+            agent_prompt: "好的，查询薪资信息需要二次身份验证。"
+
+      identity_verify:
+        description: "二次身份验证"
+        required_slots:
+          - name: "verification_code"
+            type: "string"
+            prompt: "已向您的手机发送验证码，请输入"
+        transitions:
+          - trigger: "verified"
+            target: "query"
+          - trigger: "verify_failed"
+            target: "error"
+            agent_prompt: "验证码错误，请重新输入。"
+
+      query:
+        description: "查询薪资"
+        auto_action: true
+        action_tool: "query_salary_detail"
+        transitions:
+          - trigger: "query_success"
+            target: "result_display"
+
+      result_display:
+        description: "展示脱敏结果"
+        is_terminal: true
+        agent_prompt: |
+          您{month}的薪资信息（脱敏展示）：
+
+          | 项目 | 金额(范围) |
+          |------|-----------|
+          | 基本工资 | {base_salary} |
+          | 绩效奖金 | {bonus} |
+          | 各项扣款 | {deductions} |
+          | 实发工资 | {net_salary} |
+
+          💡 如需查看明细，请联系 HR 部门。
+
+      error:
+        is_terminal: true
+
+  # ============================================
+  # 通用问答（低限制）
+  # ============================================
+  general_qa:
+    display_name: "HR政策问答"
+    max_turns: 5
+    session_ttl: 1800               # 30分钟
+    security_level: "low"
+    states:
+      init:
+        transitions:
+          - trigger: "*"
+            target: "search"
+      search:
+        description: "知识库检索"
+        auto_action: true
+        action_tool: "search_faq"
+        transitions:
+          - trigger: "found"
+            target: "answer"
+          - trigger: "not_found"
+            target: "fallback"
+
+      answer:
+        is_terminal: true
+
+      fallback:
+        description: "未找到答案，建议联系HR"
+        is_terminal: true
+        agent_prompt: "抱歉，我暂时无法回答这个问题。建议您：\n1. 联系HR部门: hr@company.com\n2. 查看公司内网HR专栏"
+
+  # ============================================
+  # 招聘流程（长流程）
+  # ============================================
+  recruitment:
+    display_name: "招聘流程"
+    max_turns: 30
+    session_ttl: 7200               # 2小时
+    states:
+      init:
+        transitions:
+          - trigger: "intent:recruitment"
+            target: "collect_requirement"
+            agent_prompt: "好的，请告诉我招聘岗位的关键要求。"
+
+      collect_requirement:
+        description: "收集岗位需求"
+        required_slots:
+          - name: "position"
+            type: "string"
+            prompt: "岗位名称"
+          - name: "department"
+            type: "string"
+            prompt: "所属部门"
+          - name: "experience"
+            type: "text"
+            prompt: "经验要求"
+          - name: "skills"
+            type: "array"
+            prompt: "技能要求"
+        transitions:
+          - trigger: "all_slots_filled"
+            target: "search_candidates"
+
+      search_candidates:
+        description: "搜索候选人"
+        auto_action: true
+        transitions:
+          - trigger: "search_complete"
+            target: "review_results"
+
+      review_results:
+        description: "查看搜索结果"
+        transitions:
+          - trigger: "user_confirmed"
+            target: "schedule_interview"
+          - trigger: "refine_search"
+            target: "search_candidates"
+
+      schedule_interview:
+        description: "安排面试"
+        transitions:
+          - trigger: "interview_scheduled"
+            target: "completed"
+          - trigger: "cancelled"
+            target: "cancelled"
+
+      completed:
+        is_terminal: true
+      cancelled:
+        is_terminal: true
+
+# 槽位填充通用配置
+slot_filling:
+  # 日期类型
+  date:
+    formats: ["YYYY-MM-DD", "MM月DD日", "下周一", "后天"]
+    fallback_prompt: "请输入具体日期，格式如: 2024-03-15"
+  # 枚举类型
+  enum:
+    fuzzy_match: true               # 支持模糊匹配
+    fallback_prompt: "请从以下选项中选择: {options}"
+  # 数值类型
+  number:
+    min: 0
+    fallback_prompt: "请输入有效的数字"
+  # 文本类型
+  text:
+    fallback_prompt: "请输入内容"

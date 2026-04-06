@@ -1,0 +1,125 @@
+# ============================================
+# HR 系统适配器配置
+# 定义所有 HR 系统的 API 地址、认证信息和超时配置
+# ============================================
+
+version: "1.0"
+
+# 开发模式: true 时适配器返回模拟数据，不调用真实 API
+dev_mode: ${DEV_MODE:false}
+
+# 通用配置
+common:
+  verify_ssl: false
+  max_retries: 3
+  retry_delay: 1.0
+  retry_backoff: 2.0
+
+# 各系统适配器配置
+adapters:
+  attendance:
+    name: 考勤系统
+    system_name: attendance
+    base_url: ${ATTENDANCE_API_URL:http://attendance.hr.local/api/v1}
+    timeout: 30
+    enable_cache: true
+    cache_ttl: 300
+    auth_type: bearer
+    auth_config:
+      api_key: ${ATTENDANCE_API_KEY:default-attendance-key}
+
+  payroll:
+    name: 薪酬系统
+    system_name: payroll
+    base_url: ${PAYROLL_API_URL:http://payroll.hr.local/api/v1}
+    timeout: 60
+    enable_cache: true
+    cache_ttl: 600
+    auth_type: bearer
+    auth_config:
+      api_key: ${PAYROLL_API_KEY:default-payroll-key}
+
+  performance:
+    name: 绩效系统
+    system_name: performance
+    base_url: ${PERFORMANCE_API_URL:http://performance.hr.local/api/v1}
+    timeout: 30
+    enable_cache: true
+    cache_ttl: 300
+    auth_type: bearer
+    auth_config:
+      api_key: ${PERFORMANCE_API_KEY:default-performance-key}
+
+  recruitment:
+    name: 招聘系统
+    system_name: recruitment
+    base_url: ${RECRUITMENT_API_URL:http://recruitment.hr.local/api/v1}
+    timeout: 30
+    enable_cache: true
+    cache_ttl: 600
+    auth_type: bearer
+    auth_config:
+      api_key: ${RECRUITMENT_API_KEY:default-recruitment-key}
+
+  training:
+    name: 培训系统
+    system_name: training
+    base_url: ${TRAINING_API_URL:http://training.hr.local/api/v1}
+    timeout: 30
+    enable_cache: true
+    cache_ttl: 300
+    auth_type: bearer
+    auth_config:
+      api_key: ${TRAINING_API_KEY:default-training-key}
+
+  employee:
+    name: 员工信息系统
+    system_name: employee
+    base_url: ${EMPLOYEE_API_URL:http://employee.hr.local/api/v1}
+    timeout: 30
+    enable_cache: true
+    cache_ttl: 600
+    auth_type: bearer
+    auth_config:
+      api_key: ${EMPLOYEE_API_KEY:default-employee-key}
+
+  approval:
+    name: OA审批系统
+    system_name: approval
+    base_url: ${APPROVAL_API_URL:http://approval.hr.local/api/v1}
+    timeout: 30
+    enable_cache: false
+    auth_type: bearer
+    auth_config:
+      api_key: ${APPROVAL_API_KEY:default-approval-key}
+
+  onboarding:
+    name: 入职办理系统
+    system_name: onboarding
+    base_url: ${ONBOARDING_API_URL:http://onboarding.hr.local/api/v1}
+    timeout: 30
+    enable_cache: false
+    auth_type: bearer
+    auth_config:
+      api_key: ${ONBOARDING_API_KEY:default-onboarding-key}
+
+  offboarding:
+    name: 离职办理系统
+    system_name: offboarding
+    base_url: ${OFFBOARDING_API_URL:http://offboarding.hr.local/api/v1}
+    timeout: 30
+    enable_cache: false
+    auth_type: bearer
+    auth_config:
+      api_key: ${OFFBOARDING_API_KEY:default-offboarding-key}
+
+  knowledge:
+    name: 知识库系统
+    system_name: knowledge
+    base_url: ${KNOWLEDGE_API_URL:http://knowledge.hr.local/api/v1}
+    timeout: 30
+    enable_cache: true
+    cache_ttl: 300
+    auth_type: bearer
+    auth_config:
+      api_key: ${KNOWLEDGE_API_KEY:default-knowledge-key}

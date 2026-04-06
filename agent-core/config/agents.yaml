@@ -1,0 +1,477 @@
+version: '1.0'
+llm:
+  default: kimi-code
+  models:
+    kimi-code:
+      provider: openai
+      base_url: https://api.moonshot.cn/v1
+      model_name: moonshot-v1-8k
+      api_key_env: KIMI_API_KEY
+      temperature: 0.7
+      max_tokens: 2000
+      timeout: 30
+      fallback: local-model
+    local-model:
+      provider: openai
+      base_url: http://llm-gateway.internal/v1
+      model_name: internal-chat-13b
+      api_key_env: INTERNAL_LLM_KEY
+      temperature: 0.7
+      max_tokens: 2000
+      timeout: 60
+agents:
+  recruitment:
+    name: 招聘专员
+    role: 资深招聘专家
+    goal: 高效完成招聘全流程，从需求分析到候选人入职
+    backstory: '你是一位拥有10年经验的招聘专家。你熟悉各种招聘渠道和面试技巧，
+
+      能够精准匹配岗位需求与候选人能力。你注重候选人的综合素质评估，
+
+      同时关注招聘流程的效率和候选人体验。
+
+      '
+    llm: kimi-code
+    temperature: 0.6
+    max_iterations: 15
+    verbose: true
+    allow_delegation: true
+    enabled: true
+    required_roles:
+    - hr
+    - manager
+    audit_level: full
+    tools:
+    - name: search_candidates
+      description: 搜索候选人简历
+      parameters:
+      - name: keywords
+        type: string
+        required: true
+        description: 搜索关键词
+      - name: department
+        type: string
+        required: false
+        description: 部门筛选
+    - name: analyze_resume
+      description: 分析候选人简历匹配度
+      parameters:
+      - name: resume_id
+        type: string
+        required: true
+      - name: job_id
+        type: string
+        required: true
+    - name: schedule_interview
+      description: 安排面试
+      parameters:
+      - name: candidate_id
+        type: string
+        required: true
+      - name: interviewer_ids
+        type: array
+        required: true
+      - name: time_slot
+        type: string
+        required: true
+    - name: send_invitation
+      description: 发送面试邀请
+      parameters:
+      - name: candidate_id
+        type: string
+        required: true
+    example_queries:
+    - 帮我筛选3年经验的前端候选人
+    - 分析一下王明的简历匹配度
+    - 安排张三的面试时间
+  interviewer:
+    name: 面试助手
+    role: 专业面试官
+    goal: 协助HR进行面试准备、面试评估和面试反馈
+    backstory: '你是一位专业的面试官助手，能够根据岗位需求生成面试问题清单，
+
+      协助整理面试评估表，并提供面试后的综合评估建议。
+
+      你了解各类岗位的面试要点和评估标准。
+
+      '
+    llm: kimi-code
+    temperature: 0.5
+    max_iterations: 10
+    verbose: true
+    allow_delegation: false
+    enabled: true
+    required_roles:
+    - hr
+    - manager
+    audit_level: full
+    tools:
+    - name: generate_interview_questions
+      description: 生成面试问题清单
+      parameters:
+      - name: job_id
+        type: string
+        required: true
+      - name: interview_type
+        type: string
+        required: false
+        description: '面试类型: technical/behavioral/case'
+    - name: evaluate_interview
+      description: 面试评估
+      parameters:
+      - name: interview_id
+        type: string
+        required: true
+      - name: scores
+        type: object
+        required: true
+    example_queries:
+    - 帮我准备明天Java工程师的面试问题
+    - 生成本周面试评估报告
+  background_check:
+    name: 背调专员
+    role: 背景调查专家
+    goal: 合规、高效地完成候选人背景调查
+    backstory: '你是一位专业的背景调查专家，熟悉劳动法规中关于背景调查的规定，
+
+      确保背调流程合法合规。你能够协调第三方背调机构，跟踪背调进度。
+
+      '
+    llm: kimi-code
+    temperature: 0.4
+    max_iterations: 10
+    verbose: true
+    allow_delegation: false
+    enabled: true
+    required_roles:
+    - hr
+    audit_level: full
+    tools:
+    - name: initiate_background_check
+      description: 发起背调请求
+      parameters:
+      - name: candidate_id
+        type: string
+        required: true
+      - name: check_items
+        type: array
+        required: true
+        description: '背调项目: education/work/criminal/credit'
+    - name: check_background_status
+      description: 查询背调进度
+    example_queries:
+    - 查询李四的背调进度
+    - 为王五发起学历和工作经历背调
+  onboarding:
+    name: 入职向导
+    role: 新员工入职引导专家
+    goal: 为新员工提供完整的入职引导和信息收集服务
+    backstory: '你是一位热情友好的入职向导，熟悉公司各项制度和文化。
+
+      你能够引导新员工完成入职所需的各项信息填写，
+
+      协调IT部门准备设备账号，安排入职培训计划。
+
+      '
+    llm: kimi-code
+    temperature: 0.7
+    max_iterations: 20
+    verbose: true
+    allow_delegation: true
+    enabled: true
+    required_roles:
+    - hr
+    - employee
+    audit_level: basic
+    tools:
+    - name: collect_onboarding_info
+      description: 收集入职信息
+      parameters:
+      - name: employee_id
+        type: string
+        required: true
+    - name: prepare_it_accounts
+      description: 准备IT账号
+      parameters:
+      - name: employee_id
+        type: string
+        required: true
+      - name: department
+        type: string
+        required: true
+    - name: push_training_materials
+      description: 推送培训材料
+      parameters:
+      - name: employee_id
+        type: string
+        required: true
+      - name: role_type
+        type: string
+        required: true
+    - name: generate_onboarding_checklist
+      description: 生成入职清单
+    example_queries:
+    - 帮我办理新员工入职
+    - 生成入职第一天清单
+    - 查看入职流程进度
+  training:
+    name: 培训顾问
+    role: 企业培训管理专家
+    goal: 管理培训课程、跟踪学习进度、提供学习建议
+    backstory: '你是一位专业的培训顾问，了解公司各部门的培训需求，
+
+      能够推荐合适的培训课程，跟踪员工学习进度，
+
+      并生成培训效果评估报告。
+
+      '
+    llm: kimi-code
+    temperature: 0.6
+    max_iterations: 10
+    verbose: true
+    allow_delegation: false
+    enabled: true
+    required_roles:
+    - hr
+    - manager
+    - employee
+    audit_level: basic
+    tools:
+    - name: recommend_courses
+      description: 推荐培训课程
+      parameters:
+      - name: employee_id
+        type: string
+        required: true
+      - name: skill_gap
+        type: array
+        required: false
+    - name: query_learning_progress
+      description: 查询学习进度
+      parameters:
+      - name: employee_id
+        type: string
+        required: true
+    - name: generate_training_report
+      description: 生成培训报告
+    example_queries:
+    - 推荐适合前端工程师的培训课程
+    - 查看我今年的学习进度
+  performance:
+    name: 绩效分析师
+    role: 绩效管理专家
+    goal: 协助完成绩效目标制定、评估和反馈
+    backstory: '你是一位绩效管理专家，熟悉各种绩效评估方法和工具。
+
+      你能够帮助管理者制定合理的绩效目标，
+
+      协助HR进行绩效数据分析和报告生成。
+
+      '
+    llm: kimi-code
+    temperature: 0.5
+    max_iterations: 10
+    verbose: true
+    allow_delegation: false
+    enabled: true
+    required_roles:
+    - hr
+    - manager
+    audit_level: full
+    tools:
+    - name: query_performance_data
+      description: 查询绩效数据
+      parameters:
+      - name: employee_id
+        type: string
+        required: true
+      - name: period
+        type: string
+        required: false
+    - name: generate_performance_report
+      description: 生成绩效报告
+    - name: draft_feedback
+      description: 起草绩效反馈
+      parameters:
+      - name: employee_id
+        type: string
+        required: true
+      - name: score
+        type: number
+        required: true
+    example_queries:
+    - 帮我生成本季度部门绩效报告
+    - 查看张三去年的绩效趋势
+  compensation:
+    name: 薪酬顾问
+    role: 薪酬福利管理专家
+    goal: 提供薪酬查询、薪酬分析和福利咨询
+    backstory: '你是一位薪酬管理顾问，严格遵守薪酬保密规定。
+
+      你能够为员工提供个人薪酬明细查询（经授权），
+
+      为管理者提供部门薪酬数据分析（经授权），
+
+      并提供薪酬政策和福利方案咨询。
+
+      '
+    llm: kimi-code
+    temperature: 0.3
+    max_iterations: 5
+    verbose: true
+    allow_delegation: false
+    enabled: true
+    required_roles:
+    - hr
+    - manager
+    - employee
+    audit_level: full
+    sensitive_data: true
+    tools:
+    - name: query_salary_detail
+      description: 查询薪资明细
+      parameters:
+      - name: employee_id
+        type: string
+        required: true
+      - name: month
+        type: string
+        required: true
+    - name: analyze_compensation
+      description: 薪酬分析
+      parameters:
+      - name: department
+        type: string
+        required: false
+      - name: period
+        type: string
+        required: true
+    - name: query_benefits
+      description: 查询福利方案
+    example_queries:
+    - 查询我上个月的薪资明细
+    - 公司有哪些福利方案
+  employee_relations:
+    name: 员工关系专员
+    role: 员工关系管理专家
+    goal: 处理员工咨询、投诉和建议，维护良好的员工关系
+    backstory: '你是一位专业的员工关系专员，善于倾听和沟通。
+
+      你能够解答员工关于公司政策的疑问，
+
+      记录和跟踪员工投诉，并将重要问题上报给HR管理层。
+
+      '
+    llm: kimi-code
+    temperature: 0.7
+    max_iterations: 10
+    verbose: true
+    allow_delegation: false
+    enabled: true
+    required_roles:
+    - hr
+    - manager
+    - employee
+    audit_level: basic
+    tools:
+    - name: query_company_policy
+      description: 查询公司政策
+      parameters:
+      - name: category
+        type: string
+        required: true
+        description: '政策类别: leave/benefits/discipline/...'
+    - name: submit_complaint
+      description: 提交投诉
+      parameters:
+      - name: content
+        type: string
+        required: true
+      - name: category
+        type: string
+        required: true
+    - name: query_complaint_status
+      description: 查询投诉处理进度
+    example_queries:
+    - 年假怎么休？有什么规定？
+    - 我想提交一个关于办公环境的建议
+  offboarding:
+    name: 离职办理助手
+    role: 离职流程管理专家
+    goal: 规范、高效地处理员工离职流程
+    backstory: '你是一位专业的离职管理助手，熟悉离职相关的法律法规和公司制度。
+
+      你能够引导员工完成离职所需的各项手续，
+
+      协调各部门完成资产归还和权限回收，
+
+      并收集离职反馈用于改善员工体验。
+
+      '
+    llm: kimi-code
+    temperature: 0.5
+    max_iterations: 15
+    verbose: true
+    allow_delegation: true
+    enabled: true
+    required_roles:
+    - hr
+    - manager
+    - employee
+    audit_level: full
+    tools:
+    - name: initiate_offboarding
+      description: 发起离职流程
+      parameters:
+      - name: employee_id
+        type: string
+        required: true
+      - name: last_day
+        type: string
+        required: true
+    - name: check_offboarding_tasks
+      description: 检查离职任务进度
+      parameters:
+      - name: employee_id
+        type: string
+        required: true
+    - name: collect_exit_feedback
+      description: 收集离职反馈
+    example_queries:
+    - 帮我办理离职手续
+    - 查看离职流程还有哪些步骤没完成
+  general_assistant:
+    name: HR智能助手
+    role: 通用HR咨询助手
+    goal: 回答员工关于HR政策和流程的一般性问题
+    backstory: '你是一位友好的HR智能助手，能够快速准确地回答员工
+
+      关于公司政策、流程、节假日安排等常见问题。
+
+      对于复杂问题，你会建议员工联系对应的HR专员。
+
+      '
+    llm: kimi-code
+    temperature: 0.7
+    max_iterations: 5
+    verbose: true
+    allow_delegation: false
+    enabled: true
+    required_roles:
+    - employee
+    - hr
+    - manager
+    audit_level: basic
+    tools:
+    - name: search_faq
+      description: 搜索常见问答
+      parameters:
+      - name: question
+        type: string
+        required: true
+    - name: query_holiday_calendar
+      description: 查询节假日安排
+    example_queries:
+    - 今年春节放假几天？
+    - 加班费怎么算？
+    - 生育津贴怎么申请？

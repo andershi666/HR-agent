@@ -1,0 +1,529 @@
+# ============================================
+# 场景化工作流定义
+# YAML 驱动的多智能体协作流程
+# ============================================
+
+version: "1.0"
+
+# 工作流定义
+workflows:
+  # ============================================
+  # 请假审批流程
+  # ============================================
+  leave_approval:
+    name: "请假审批"
+    description: "员工请假申请全流程，从起草到审批完成"
+    trigger_keywords:
+      - "请假"
+      - "请假申请"
+      - "年假"
+      - "病假"
+      - "调休"
+      - "事假"
+    crew: "leave_approval_crew"
+    timeout: 300                    # 5分钟超时
+    required_roles: ["employee", "hr", "manager"]
+    steps:
+      - id: "step_1"
+        type: "agent"
+        agent: "general_assistant"
+        name: "意图确认"
+        description: "确认请假类型、日期和原因"
+        expected_output: "leave_type, start_date, end_date, reason"
+        timeout: 60
+
+      - id: "step_2"
+        type: "agent"
+        agent: "general_assistant"
+        name: "假期余额检查"
+        description: "查询员工该类型假期余额"
+        tools: ["query_leave_balance"]
+        depends_on: ["step_1"]
+        timeout: 30
+
+      - id: "step_3"
+        type: "action"
+        action: "conditional_branch"
+        name: "余额判断"
+        description: "判断假期余额是否充足"
+        condition: "{{step_2.balance}} >= {{step_1.days}}"
+        branches:
+          true:
+            next: "step_4"
+          false:
+            next: "step_insufficient"
+        timeout: 5
+
+      - id: "step_insufficient"
+        type: "agent"
+        agent: "general_assistant"
+        name: "余额不足提示"
+        description: "提示员工假期余额不足，建议其他方案"
+        expected_output: "提示信息"
+        is_terminal: true
+        timeout: 30
+
+      - id: "step_4"
+        type: "agent"
+        agent: "general_assistant"
+        name: "生成审批草稿"
+        description: "生成请假审批单草稿"
+        tools: ["draft_leave_request"]
+        depends_on: ["step_3"]
+        timeout: 30
+
+      - id: "step_5"
+        type: "action"
+        action: "user_confirmation"
+        name: "用户确认"
+        description: "展示草稿，等待用户确认后提交"
+        confirmation_prompt: |
+          请确认以下请假申请信息：
+          - 请假类型: {leave_type}
+          - 起止日期: {start_date} 至 {end_date}
+          - 请假天数: {days}天
+          - 请假原因: {reason}
+          - 剩余假期: {balance}天
+
+          确认提交吗？
+        depends_on: ["step_4"]
+        timeout: 120               # 等待用户确认2分钟
+
+      - id: "step_6"
+        type: "tool"
+        tool: "submit_to_approval_system"
+        name: "提交审批系统"
+        description: "确认后将审批单提交到原审批系统"
+        depends_on: ["step_5"]
+        timeout: 30
+
+      - id: "step_7"
+        type: "agent"
+        agent: "general_assistant"
+        name: "结果通知"
+        description: "告知用户提交结果和审批人信息"
+        depends_on: ["step_6"]
+        is_terminal: true
+        timeout: 30
+
+  # ============================================
+  # 新员工入职流程
+  # ============================================
+  employee_onboarding:
+    name: "员工入职"
+    description: "新员工入职全流程引导，从信息收集到入职完成"
+    trigger_keywords:
+      - "入职"
+      - "新员工报到"
+      - "入职办理"
+      - "新员工入职"
+    crew: "onboarding_crew"
+    timeout: 600                    # 10分钟超时
+    required_roles: ["hr"]
+    steps:
+      - id: "step_1"
+        type: "agent"
+        agent: "onboarding"
+        name: "信息收集"
+        description: "收集新员工基本信息、学历、银行卡等"
+        tools: ["collect_onboarding_info"]
+        expected_output: "员工完整信息"
+        timeout: 120
+
+      - id: "step_2"
+        type: "action"
+        action: "data_validation"
+        name: "信息校验"
+        description: "校验必填字段完整性和格式正确性"
+        validation_rules:
+          - field: "name"
+            rule: "required"
+          - field: "id_card"
+            rule: "regex:^[0-9]{17}[0-9X]$"
+          - field: "bank_account"
+            rule: "regex:^[0-9]{16,19}$"
+          - field: "emergency_contact"
+            rule: "required"
+        depends_on: ["step_1"]
+        timeout: 10
+
+      - id: "step_3"
+        type: "tool"
+        tool: "prepare_it_accounts"
+        name: "准备IT账号"
+        description: "创建邮箱、VPN、办公系统等账号"
+        depends_on: ["step_2"]
+        timeout: 60
+
+      - id: "step_4"
+        type: "agent"
+        agent: "training"
+        name: "推送培训材料"
+        description: "根据岗位推送入职培训材料"
+        tools: ["push_training_materials"]
+        depends_on: ["step_2"]
+        timeout: 30
+
+      - id: "step_5"
+        type: "parallel"
+        name: "并行处理"
+        description: "IT账号准备和培训推送并行执行"
+        parallel_steps: ["step_3", "step_4"]
+
+      - id: "step_6"
+        type: "agent"
+        agent: "onboarding"
+        name: "生成入职清单"
+        description: "汇总所有步骤，生成入职完成清单"
+        tools: ["generate_onboarding_checklist"]
+        depends_on: ["step_5"]
+        timeout: 30
+
+      - id: "step_7"
+        type: "action"
+        action: "user_confirmation"
+        name: "HR确认"
+        description: "HR确认入职信息无误"
+        depends_on: ["step_6"]
+        timeout: 120
+
+      - id: "step_8"
+        type: "tool"
+        tool: "create_employee_record"
+        name: "创建员工档案"
+        description: "在HR系统中创建正式员工记录"
+        depends_on: ["step_7"]
+        timeout: 30
+
+  # ============================================
+  # 招聘流程
+  # ============================================
+  recruitment_flow:
+    name: "招聘流程"
+    description: "从需求确认到候选人入职的完整招聘流程"
+    trigger_keywords:
+      - "招聘"
+      - "招人"
+      - "招贤纳士"
+      - "岗位需求"
+    crew: "recruitment_crew"
+    timeout: 1200                   # 20分钟超时
+    required_roles: ["hr", "manager"]
+    steps:
+      - id: "step_1"
+        type: "agent"
+        agent: "recruitment"
+        name: "需求确认"
+        description: "确认招聘岗位要求和条件"
+        expected_output: "job_requirement"
+        timeout: 120
+
+      - id: "step_2"
+        type: "agent"
+        agent: "recruitment"
+        name: "候选人搜索"
+        description: "根据需求搜索匹配的候选人"
+        tools: ["search_candidates"]
+        depends_on: ["step_1"]
+        timeout: 60
+
+      - id: "step_3"
+        type: "agent"
+        agent: "recruitment"
+        name: "简历筛选"
+        description: "分析候选人简历匹配度"
+        tools: ["analyze_resume"]
+        depends_on: ["step_2"]
+        timeout: 120
+
+      - id: "step_4"
+        type: "agent"
+        agent: "interviewer"
+        name: "面试准备"
+        description: "生成面试问题清单"
+        tools: ["generate_interview_questions"]
+        depends_on: ["step_1"]
+        timeout: 60
+
+      - id: "step_5"
+        type: "parallel"
+        name: "并行准备"
+        description: "简历筛选和面试准备并行"
+        parallel_steps: ["step_3", "step_4"]
+
+      - id: "step_6"
+        type: "action"
+        action: "user_confirmation"
+        name: "HR确认候选人"
+        description: "HR确认进入面试环节的候选人列表"
+        depends_on: ["step_5"]
+        timeout: 120
+
+      - id: "step_7"
+        type: "tool"
+        tool: "schedule_interview"
+        name: "安排面试"
+        description: "安排面试时间和面试官"
+        depends_on: ["step_6"]
+        timeout: 60
+
+      - id: "step_8"
+        type: "action"
+        action: "user_confirmation"
+        name: "发送面试邀请"
+        description: "确认后发送面试邀请"
+        depends_on: ["step_7"]
+        timeout: 120
+
+  # ============================================
+  # 背景调查流程
+  # ============================================
+  background_check_flow:
+    name: "背景调查"
+    description: "候选人背景调查全流程"
+    trigger_keywords:
+      - "背调"
+      - "背景调查"
+      - "背景审核"
+    crew: "background_check_crew"
+    timeout: 300
+    required_roles: ["hr"]
+    steps:
+      - id: "step_1"
+        type: "agent"
+        agent: "background_check"
+        name: "确认背调范围"
+        description: "确认需要背调的项目"
+        expected_output: "check_items"
+        timeout: 60
+
+      - id: "step_2"
+        type: "action"
+        action: "user_confirmation"
+        name: "HR确认背调"
+        description: "确认发起背调并获得候选人授权"
+        confirmation_prompt: |
+          背调项目: {check_items}
+          候选人: {candidate_name}
+
+          注意: 发起背调前需获得候选人书面授权
+        timeout: 120
+
+      - id: "step_3"
+        type: "tool"
+        tool: "initiate_background_check"
+        name: "发起背调"
+        depends_on: ["step_2"]
+        timeout: 60
+
+      - id: "step_4"
+        type: "agent"
+        agent: "background_check"
+        name: "进度跟踪"
+        description: "告知用户背调预计完成时间和当前状态"
+        depends_on: ["step_3"]
+        is_terminal: true
+        timeout: 30
+
+  # ============================================
+  # 绩效评估流程
+  # ============================================
+  performance_evaluation:
+    name: "绩效评估"
+    description: "绩效考核评估流程"
+    trigger_keywords:
+      - "绩效"
+      - "考核"
+      - "绩效评估"
+    crew: "performance_crew"
+    timeout: 600
+    required_roles: ["hr", "manager"]
+    steps:
+      - id: "step_1"
+        type: "agent"
+        agent: "performance"
+        name: "数据查询"
+        description: "查询考核周期内的绩效数据"
+        tools: ["query_performance_data"]
+        timeout: 60
+
+      - id: "step_2"
+        type: "agent"
+        agent: "performance"
+        name: "生成评估报告"
+        description: "基于数据分析生成绩效评估"
+        tools: ["generate_performance_report"]
+        depends_on: ["step_1"]
+        timeout: 120
+
+      - id: "step_3"
+        type: "agent"
+        agent: "performance"
+        name: "起草绩效反馈"
+        description: "起草绩效反馈文字"
+        tools: ["draft_feedback"]
+        depends_on: ["step_2"]
+        timeout: 60
+
+      - id: "step_4"
+        type: "action"
+        action: "user_confirmation"
+        name: "管理者确认"
+        description: "管理者确认绩效评分和反馈内容"
+        depends_on: ["step_3"]
+        timeout: 120
+
+  # ============================================
+  # 薪资查询流程
+  # ============================================
+  salary_inquiry:
+    name: "薪资查询"
+    description: "员工薪资信息查询（需身份验证）"
+    trigger_keywords:
+      - "薪资"
+      - "工资"
+      - "工资条"
+      - "收入"
+    crew: "salary_crew"
+    timeout: 60
+    required_roles: ["employee", "hr", "manager"]
+    sensitive: true
+    steps:
+      - id: "step_1"
+        type: "action"
+        action: "identity_verify"
+        name: "身份验证"
+        description: "验证查询者身份（二次确认）"
+        timeout: 30
+
+      - id: "step_2"
+        type: "tool"
+        tool: "query_salary_detail"
+        name: "查询薪资"
+        depends_on: ["step_1"]
+        timeout: 30
+
+      - id: "step_3"
+        type: "agent"
+        agent: "compensation"
+        name: "结果展示"
+        description: "展示脱敏后的薪资信息"
+        depends_on: ["step_2"]
+        is_terminal: true
+        timeout: 30
+
+  # ============================================
+  # HR 政策问答
+  # ============================================
+  policy_qa:
+    name: "政策问答"
+    description: "HR政策和流程的通用问答"
+    trigger_keywords:
+      - "规定"
+      - "政策"
+      - "制度"
+      - "流程"
+      - "怎么"
+    crew: "general_crew"
+    timeout: 60
+    required_roles: ["employee", "hr", "manager"]
+    steps:
+      - id: "step_1"
+        type: "agent"
+        agent: "general_assistant"
+        name: "知识检索"
+        description: "从知识库中检索相关政策和FAQ"
+        tools: ["search_faq", "query_company_policy"]
+        timeout: 30
+
+      - id: "step_2"
+        type: "agent"
+        agent: "general_assistant"
+        name: "回答生成"
+        description: "基于检索结果生成清晰准确的回答"
+        depends_on: ["step_1"]
+        is_terminal: true
+        timeout: 30
+
+  # ============================================
+  # 离职办理流程
+  # ============================================
+  offboarding_flow:
+    name: "离职办理"
+    description: "员工离职全流程"
+    trigger_keywords:
+      - "离职"
+      - "辞职"
+      - "离职办理"
+    crew: "offboarding_crew"
+    timeout: 600
+    required_roles: ["hr", "employee"]
+    steps:
+      - id: "step_1"
+        type: "agent"
+        agent: "offboarding"
+        name: "信息确认"
+        description: "确认离职原因和最后工作日"
+        timeout: 60
+
+      - id: "step_2"
+        type: "tool"
+        tool: "initiate_offboarding"
+        name: "发起离职"
+        depends_on: ["step_1"]
+        timeout: 60
+
+      - id: "step_3"
+        type: "tool"
+        tool: "check_offboarding_tasks"
+        name: "检查任务进度"
+        description: "检查交接、资产归还、权限回收等任务"
+        depends_on: ["step_2"]
+        timeout: 30
+
+      - id: "step_4"
+        type: "agent"
+        agent: "offboarding"
+        name: "任务清单展示"
+        description: "展示待完成的离职任务清单"
+        depends_on: ["step_3"]
+        is_terminal: true
+        timeout: 30
+
+  # ============================================
+  # 培训推荐流程
+  # ============================================
+  training_recommendation:
+    name: "培训推荐"
+    description: "基于员工能力差距推荐培训课程"
+    trigger_keywords:
+      - "培训"
+      - "学习"
+      - "课程"
+      - "推荐课程"
+    crew: "training_crew"
+    timeout: 120
+    required_roles: ["employee", "hr", "manager"]
+    steps:
+      - id: "step_1"
+        type: "agent"
+        agent: "training"
+        name: "能力分析"
+        description: "分析员工当前能力和目标差距"
+        timeout: 60
+
+      - id: "step_2"
+        type: "tool"
+        tool: "recommend_courses"
+        name: "课程推荐"
+        depends_on: ["step_1"]
+        timeout: 30
+
+      - id: "step_3"
+        type: "agent"
+        agent: "training"
+        name: "结果展示"
+        description: "展示推荐课程和学习路径"
+        depends_on: ["step_2"]
+        is_terminal: true
+        timeout: 30

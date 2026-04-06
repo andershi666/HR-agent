@@ -1,0 +1,499 @@
+# ============================================
+# 工具注册配置
+# 定义所有可供智能体调用的工具
+# ============================================
+
+version: "1.0"
+
+# 工具定义
+tools:
+  # ============================================
+  # 员工信息工具
+  # ============================================
+  query_employee_info:
+    name: "query_employee_info"
+    description: "查询员工基本信息（姓名、部门、职位、入职日期等）"
+    category: "employee"
+    system: "self_info"
+    parameters:
+      - name: employee_id
+        type: string
+        required: false
+        description: "员工ID，不传则查询当前用户"
+      - name: fields
+        type: array
+        required: false
+        description: "需要返回的字段列表"
+    desensitization:
+      - field: "phone"
+        rule: "phone"       # 138****8888
+      - field: "id_card"
+        rule: "id_card"     # 110101********1234
+      - field: "address"
+        rule: "address"     # 仅显示城市
+    audit:
+      level: "basic"
+      log_fields: ["employee_id", "fields"]
+    rate_limit: 60          # 每分钟最多60次
+
+  # ============================================
+  # 考勤工具
+  # ============================================
+  query_attendance:
+    name: "query_attendance"
+    description: "查询员工考勤记录（打卡时间、迟到、早退、缺勤等）"
+    category: "attendance"
+    system: "attendance"
+    parameters:
+      - name: employee_id
+        type: string
+        required: false
+        description: "员工ID"
+      - name: start_date
+        type: string
+        required: true
+        description: "开始日期 (YYYY-MM-DD)"
+      - name: end_date
+        type: string
+        required: true
+        description: "结束日期 (YYYY-MM-DD)"
+      - name: group_by
+        type: string
+        required: false
+        description: "分组方式: day/week/month"
+    audit:
+      level: "basic"
+      log_fields: ["employee_id", "start_date", "end_date"]
+    cache:
+      enabled: true
+      ttl: 300             # 缓存5分钟
+    rate_limit: 30
+
+  query_leave_balance:
+    name: "query_leave_balance"
+    description: "查询员工假期余额（年假、病假、调休、事假等）"
+    category: "attendance"
+    system: "attendance"
+    parameters:
+      - name: employee_id
+        type: string
+        required: false
+        description: "员工ID"
+      - name: leave_type
+        type: string
+        required: false
+        description: "假期类型，不传则返回全部"
+    audit:
+      level: "basic"
+      log_fields: ["employee_id"]
+    rate_limit: 30
+
+  draft_leave_request:
+    name: "draft_leave_request"
+    description: "起草请假申请（仅生成草稿，需用户确认后才提交）"
+    category: "attendance"
+    system: "attendance"
+    parameters:
+      - name: leave_type
+        type: string
+        required: true
+        description: "假期类型: annual/sick/personal/maternity/paternity/marriage/funeral"
+      - name: start_date
+        type: string
+        required: true
+        description: "开始日期"
+      - name: end_date
+        type: string
+        required: true
+        description: "结束日期"
+      - name: reason
+        type: string
+        required: true
+        description: "请假原因"
+    safety:
+      requires_confirmation: true
+      confirmation_prompt: "确认提交{leave_type}请假申请？\n日期: {start_date} 至 {end_date}\n原因: {reason}"
+    audit:
+      level: "full"
+      log_fields: ["employee_id", "leave_type", "start_date", "end_date"]
+    rate_limit: 10
+
+  # ============================================
+  # 薪资工具
+  # ============================================
+  query_salary_detail:
+    name: "query_salary_detail"
+    description: "查询员工薪资明细（基本工资、绩效、扣款、实发等）"
+    category: "salary"
+    system: "salary"
+    sensitive: true
+    parameters:
+      - name: employee_id
+        type: string
+        required: false
+        description: "员工ID"
+      - name: month
+        type: string
+        required: true
+        description: "查询月份 (YYYY-MM)"
+    desensitization:
+      - field: "base_salary"
+        rule: "salary_range"   # 范围展示
+      - field: "performance_bonus"
+        rule: "salary_range"
+      - field: "net_salary"
+        rule: "salary_range"
+    audit:
+      level: "full"
+      log_fields: ["employee_id", "month"]
+    rate_limit: 10
+
+  query_benefits:
+    name: "query_benefits"
+    description: "查询公司福利方案（五险一金、补充保险、商业保险等）"
+    category: "salary"
+    system: "salary"
+    parameters:
+      - name: category
+        type: string
+        required: false
+        description: "福利类别: social_insurance/housing_fund/supplementary_insurance"
+    audit:
+      level: "basic"
+    rate_limit: 30
+
+  # ============================================
+  # 招聘工具
+  # ============================================
+  search_candidates:
+    name: "search_candidates"
+    description: "搜索候选人简历"
+    category: "recruitment"
+    system: "recruitment"
+    parameters:
+      - name: keywords
+        type: string
+        required: true
+        description: "搜索关键词"
+      - name: department
+        type: string
+        required: false
+        description: "部门"
+      - name: experience_years_min
+        type: integer
+        required: false
+        description: "最低经验年限"
+      - name: experience_years_max
+        type: integer
+        required: false
+        description: "最高经验年限"
+      - name: education
+        type: string
+        required: false
+        description: "学历要求"
+      - name: page
+        type: integer
+        required: false
+        description: "页码，默认1"
+      - name: page_size
+        type: integer
+        required: false
+        description: "每页条数，默认10"
+    audit:
+      level: "full"
+      log_fields: ["keywords", "department"]
+    rate_limit: 20
+
+  analyze_resume:
+    name: "analyze_resume"
+    description: "分析候选人简历与岗位的匹配度"
+    category: "recruitment"
+    system: "recruitment"
+    parameters:
+      - name: resume_id
+        type: string
+        required: true
+        description: "简历ID"
+      - name: job_id
+        type: string
+        required: true
+        description: "岗位ID"
+    audit:
+      level: "full"
+      log_fields: ["resume_id", "job_id"]
+    rate_limit: 15
+
+  schedule_interview:
+    name: "schedule_interview"
+    description: "安排面试"
+    category: "recruitment"
+    system: "recruitment"
+    parameters:
+      - name: candidate_id
+        type: string
+        required: true
+      - name: interviewer_ids
+        type: array
+        required: true
+        description: "面试官ID列表"
+      - name: time_slot
+        type: string
+        required: true
+        description: "面试时间 (ISO 8601)"
+      - name: interview_type
+        type: string
+        required: false
+        description: "面试类型: phone/video/onsite"
+    safety:
+      requires_confirmation: true
+      confirmation_prompt: "确认安排面试？\n候选人: {candidate_name}\n面试官: {interviewers}\n时间: {time_slot}"
+    audit:
+      level: "full"
+    rate_limit: 10
+
+  send_invitation:
+    name: "send_invitation"
+    description: "发送面试邀请"
+    category: "recruitment"
+    system: "recruitment"
+    parameters:
+      - name: candidate_id
+        type: string
+        required: true
+      - name: channel
+        type: string
+        required: false
+        description: "发送渠道: email/sms/feishu"
+    safety:
+      requires_confirmation: true
+      confirmation_prompt: "确认向{candidate_name}发送面试邀请（{channel}）？"
+    audit:
+      level: "full"
+    rate_limit: 10
+
+  # ============================================
+  # 绩效工具
+  # ============================================
+  query_performance_data:
+    name: "query_performance_data"
+    description: "查询绩效数据"
+    category: "performance"
+    system: "performance"
+    parameters:
+      - name: employee_id
+        type: string
+        required: false
+      - name: period
+        type: string
+        required: true
+        description: "考核周期: 2024-Q1/2024-H1/2024"
+    audit:
+      level: "full"
+      log_fields: ["employee_id", "period"]
+    rate_limit: 15
+
+  generate_performance_report:
+    name: "generate_performance_report"
+    description: "生成绩效报告"
+    category: "performance"
+    system: "performance"
+    parameters:
+      - name: scope
+        type: string
+        required: true
+        description: "报告范围: individual/department/company"
+      - name: period
+        type: string
+        required: true
+      - name: include_details
+        type: boolean
+        required: false
+        description: "是否包含详细数据"
+    audit:
+      level: "full"
+    rate_limit: 5
+
+  # ============================================
+  # 培训工具
+  # ============================================
+  recommend_courses:
+    name: "recommend_courses"
+    description: "推荐培训课程"
+    category: "training"
+    system: "training"
+    parameters:
+      - name: employee_id
+        type: string
+        required: false
+      - name: skill_gap
+        type: array
+        required: false
+        description: "技能差距列表"
+    audit:
+      level: "basic"
+    rate_limit: 20
+
+  query_learning_progress:
+    name: "query_learning_progress"
+    description: "查询学习进度"
+    category: "training"
+    system: "training"
+    parameters:
+      - name: employee_id
+        type: string
+        required: false
+      - name: year
+        type: integer
+        required: false
+    audit:
+      level: "basic"
+    rate_limit: 20
+
+  # ============================================
+  # 员工关系工具
+  # ============================================
+  query_company_policy:
+    name: "query_company_policy"
+    description: "查询公司政策（从知识库检索）"
+    category: "employee_relations"
+    system: "knowledge_base"
+    parameters:
+      - name: category
+        type: string
+        required: true
+        description: "政策类别"
+      - name: keywords
+        type: string
+        required: false
+        description: "搜索关键词"
+    audit:
+      level: "basic"
+    rate_limit: 30
+
+  submit_complaint:
+    name: "submit_complaint"
+    description: "提交投诉或建议"
+    category: "employee_relations"
+    system: "employee_relations"
+    parameters:
+      - name: content
+        type: string
+        required: true
+      - name: category
+        type: string
+        required: true
+        description: "类别: complaint/suggestion/environment/harassment"
+      - name: anonymous
+        type: boolean
+        required: false
+        description: "是否匿名"
+    safety:
+      requires_confirmation: true
+      confirmation_prompt: "确认提交{category}？\n内容: {content_preview}"
+    audit:
+      level: "full"
+    rate_limit: 5
+
+  # ============================================
+  # 入职工具
+  # ============================================
+  collect_onboarding_info:
+    name: "collect_onboarding_info"
+    description: "收集新员工入职信息"
+    category: "onboarding"
+    system: "self_info"
+    parameters:
+      - name: employee_id
+        type: string
+        required: true
+      - name: info_type
+        type: string
+        required: false
+        description: "信息类型: banking/emergency/education/certificates"
+    audit:
+      level: "full"
+    rate_limit: 10
+
+  prepare_it_accounts:
+    name: "prepare_it_accounts"
+    description: "准备IT系统账号（邮箱、VPN、办公系统等）"
+    category: "onboarding"
+    system: "it_system"
+    parameters:
+      - name: employee_id
+        type: string
+        required: true
+      - name: department
+        type: string
+        required: true
+      - name: position
+        type: string
+        required: false
+    safety:
+      requires_confirmation: true
+    audit:
+      level: "full"
+    rate_limit: 5
+
+  # ============================================
+  # 离职工具
+  # ============================================
+  initiate_offboarding:
+    name: "initiate_offboarding"
+    description: "发起离职流程"
+    category: "offboarding"
+    system: "offboarding"
+    parameters:
+      - name: employee_id
+        type: string
+        required: true
+      - name: last_day
+        type: string
+        required: true
+        description: "最后工作日"
+      - name: reason
+        type: string
+        required: false
+        description: "离职原因"
+    safety:
+      requires_confirmation: true
+      confirmation_prompt: "确认发起离职流程？\n员工: {employee_name}\n最后工作日: {last_day}"
+    audit:
+      level: "full"
+    rate_limit: 3
+
+  # ============================================
+  # 知识库工具
+  # ============================================
+  search_faq:
+    name: "search_faq"
+    description: "搜索HR常见问答"
+    category: "knowledge"
+    system: "knowledge_base"
+    parameters:
+      - name: question
+        type: string
+        required: true
+      - name: top_k
+        type: integer
+        required: false
+        description: "返回条数，默认3"
+    audit:
+      level: "none"
+    rate_limit: 60
+
+  query_holiday_calendar:
+    name: "query_holiday_calendar"
+    description: "查询节假日安排"
+    category: "knowledge"
+    system: "knowledge_base"
+    parameters:
+      - name: year
+        type: integer
+        required: false
+      - name: month
+        type: integer
+        required: false
+    audit:
+      level: "none"
+    rate_limit: 30
